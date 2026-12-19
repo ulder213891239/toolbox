@@ -45,14 +45,14 @@ Push-Location backend; .\.venv\Scripts\python.exe -m app.mcp_server --list; Pop-
 .\scripts\register-agy-mcp.ps1
 ```
 
-如果以后工具很多，可以通过 `-Tools "fortune-telling,pdf-merge"` 只把指定工具暴露给 Agent，节省上下文 Token。
+如果以后工具很多，可以通过 `-Tools "example-hello,pdf-merge"` 只把指定工具暴露给 Agent，节省上下文 Token。
 
 ---
 
 ## 接入外部 GitHub 仓库的常见套路
 
 - **Python 仓库**：安装到 `backend\.venv`（或放进 `backend/app/tools/<id>/vendor/`），在 `router.py` 写薄接口 → 自动变 MCP。
-- **Node / JS / TS 仓库**（如 `iztro` 紫微斗数）：在工具目录下放独立的 `package.json` + `.mjs` 桥接脚本（自带依赖，不耦合 `frontend/`），从 `router.py` 用 `subprocess.run(["node", ...])` 调用（详见 `backend/app/tools/fortune_telling/ziwei_bridge.mjs`）→ 同样自动变 MCP。
+- **Node / JS / TS 仓库**：在工具目录下放独立的 `package.json` + `.mjs` 桥接脚本（自带依赖，不耦合 `frontend/`），从 `router.py` 用 `subprocess.run(["node", ...])` 调用 → 同样自动变 MCP。
 - **命令行工具（FFmpeg / CLI 可执行文件）**：从 `request.app.state.settings_store.load()` 读取路径并调用 → 自动变 MCP。
 
 ---

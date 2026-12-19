@@ -10,9 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "iztro": "^2.7.1",
     "lucide-react": "^0.475.0",
-    "lunar-javascript": "^1.7.9",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
