@@ -50,6 +50,7 @@ class TaskManager:
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="toolbox-task")
         self._lock = threading.Lock()
         self._tasks: dict[str, TaskRecord] = {}
+        self._events: dict[str, threading.Event] = {}
 
     def submit(
         self,
@@ -69,8 +70,10 @@ class TaskManager:
             created_at=now,
             updated_at=now,
         )
+        done_event = threading.Event()
         with self._lock:
             self._tasks[task_id] = record
+            self._events[task_id] = done_event
 
         def _runner() -> None:
             ctx = TaskContext(self, task_id)
@@ -92,6 +95,8 @@ class TaskManager:
                     message=str(exc),
                     error=str(exc),
                 )
+            finally:
+                done_event.set()
 
         self._executor.submit(_runner)
         return record.model_copy(deep=True)
@@ -100,6 +105,22 @@ class TaskManager:
         with self._lock:
             rec = self._tasks.get(task_id)
             return rec.model_copy(deep=True) if rec else None
+
+    def wait(self, task_id: str, timeout: float = 0.0) -> TaskRecord | None:
+        """Return task state, optionally waiting up to `timeout` seconds for completion."""
+        with self._lock:
+            rec = self._tasks.get(task_id)
+            event = self._events.get(task_id)
+            if not rec:
+                return None
+            is_finished = rec.status in ("completed", "failed")
+            snapshot = rec.model_copy(deep=True)
+
+        if is_finished or timeout <= 0 or event is None:
+            return snapshot
+
+        event.wait(timeout=timeout)
+        return self.get(task_id)
 
     def list_recent(self, limit: int = 20) -> list[TaskRecord]:
         with self._lock:

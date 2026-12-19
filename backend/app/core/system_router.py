@@ -5,7 +5,7 @@ import platform
 import subprocess
 import sys
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Path as FastApiPath, Query, Request
 from pydantic import BaseModel
 
 from app.core.config import AppSettings
@@ -44,13 +44,30 @@ def update_settings(payload: AppSettings, request: Request) -> AppSettings:
 
 
 @system_router.get("/tasks", response_model=list[TaskRecord])
-def list_tasks(limit: int = 20) -> list[TaskRecord]:
+def list_tasks(
+    limit: int = Query(
+        default=20,
+        ge=1,
+        le=100,
+        description="Maximum number of recent background tasks to return",
+    ),
+) -> list[TaskRecord]:
+    """List recent background tasks with their status, progress, and results."""
     return task_manager.list_recent(limit=limit)
 
 
 @system_router.get("/tasks/{task_id}", response_model=TaskRecord)
-def get_task(task_id: str) -> TaskRecord:
-    rec = task_manager.get(task_id)
+def get_task(
+    task_id: str = FastApiPath(..., description="Background task ID returned by an async tool"),
+    wait_seconds: float = Query(
+        default=0.0,
+        ge=0.0,
+        le=30.0,
+        description="Optional seconds to wait for completion before returning (0 returns immediately; use 5-15 for MCP polling)",
+    ),
+) -> TaskRecord:
+    """Query a background task's status, progress, logs, and final result by task_id."""
+    rec = task_manager.wait(task_id, timeout=wait_seconds)
     if not rec:
         raise HTTPException(status_code=404, detail="Task not found")
     return rec
