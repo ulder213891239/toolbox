@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from app.core.config import AppSettings
+from app.core.mcp_bridge import extract_mcp_bindings
 from app.core.tasks import TaskRecord, task_manager
 
 system_router = APIRouter(prefix="/api", tags=["system"])
@@ -21,12 +22,14 @@ class OpenPathRequest(BaseModel):
 @system_router.get("/health")
 def health(request: Request) -> dict:
     report = request.app.state.tool_load_report
+    mcp_tools = [b.mcp_name for b in extract_mcp_bindings(request.app)]
     return {
         "status": "ok",
         "python_version": sys.version.split()[0],
         "platform": platform.system(),
         "loaded_tools": report.loaded,
         "failed_tools": report.failed,
+        "mcp_tools": mcp_tools,
     }
 
 
