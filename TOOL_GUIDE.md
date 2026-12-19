@@ -49,7 +49,7 @@ Push-Location backend; .\.venv\Scripts\python.exe -m app.mcp_server --list; Pop-
 ## 接入外部 GitHub 仓库的常见套路
 
 - **Python 仓库**：安装到 `backend\.venv`（或放进 `backend/app/tools/<id>/vendor/`），在 `router.py` 写薄接口 → 自动变 MCP。
-- **Node / JS / TS 仓库**（如 `iztro` 紫微斗数）：在工具目录下放一个 20 行 `.mjs` 桥接脚本，从 `router.py` 用 `subprocess.run(["node", ...])` 调用（详见 `backend/app/tools/fortune_telling/ziwei_bridge.mjs`）→ 同样自动变 MCP。
+- **Node / JS / TS 仓库**（如 `iztro` 紫微斗数）：在工具目录下放独立的 `package.json` + `.mjs` 桥接脚本（自带依赖，不耦合 `frontend/`），从 `router.py` 用 `subprocess.run(["node", ...])` 调用（详见 `backend/app/tools/fortune_telling/ziwei_bridge.mjs`）→ 同样自动变 MCP。
 - **命令行工具（FFmpeg / CLI 可执行文件）**：从 `request.app.state.settings_store.load()` 读取路径并调用 → 自动变 MCP。
 
 ---
@@ -85,3 +85,5 @@ def start_job() -> TaskRecord:
 
     return task_manager.submit(tool_id=TOOL_ID, name="批处理任务", fn=worker)
 ```
+
+> 只要暴露给 MCP 的工具里有任意接口返回 `TaskRecord`，MCP 桥接器会自动附带 `system__get_task`（支持 `wait_seconds` 等待完成）和 `system__list_tasks`，让 AI Agent 拿到 `task_id` 后能直接查到最终结果。

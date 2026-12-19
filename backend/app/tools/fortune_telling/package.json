@@ -1,0 +1,8 @@
+{
+  "name": "toolbox-fortune-telling-bridge",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "iztro": "^2.7.1"
+  }
+}
