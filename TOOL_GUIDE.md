@@ -1,38 +1,62 @@
 # Tool Development Guide (`TOOL_GUIDE.md`)
 
-这份规范用于指导后续快速往工具箱里添加新工具（也方便直接让 AI 助手按统一标准扩展）。
+这份规范用于指导后续快速往工具箱里添加新工具（**同时自动服务网页工具箱 + AI Agent MCP 调用**）。
 
 ## 核心原则
 
-1. **一工具一目录**：每个工具的代码高度内聚在自己的文件夹里，不修改导航栏、路由或注册表。
-2. **自动发现**：
-   - 前端自动扫描 `frontend/src/tools/*/index.tsx`，读取默认导出的 `ToolDefinition`。
-   - 后端自动扫描 `backend/app/tools/*/router.py`，挂载导出的 `router: APIRouter` 到 `/api/tools/<TOOL_ID>`。
-3. **纯前端优先，重任务下沉后端**：
-   - 文本处理、JSON、编解码、正则、时间戳、单位换算等 → **纯前端工具**（`requiresBackend: false`）。
-   - 批量本地文件处理、FFmpeg 音视频、PDF/OCR、本地 AI 模型调用 → **前端界面 + Python 后端路由**（`requiresBackend: true`）。
+1. **一工具一目录，自动发现**：
+   - 后端自动扫描 `backend/app/tools/*/router.py` → 自动挂载为 HTTP API (`/api/tools/<TOOL_ID>/*`) **并自动封装为 MCP Tools**（供 `agy` CLI 等 Agent 直接调用）。
+   - 前端自动扫描 `frontend/src/tools/*/index.tsx` → 自动注册到网页侧边栏与 `Ctrl+K` 搜索。
+2. **MCP 优先（Agent-First）**：
+   - 如果你主要通过 `agy` CLI 调用，可以只写后端（`-BackendOnly`），完全不用写前端页面。
+   - 只要给 Pydantic 字段写清晰的 `Field(description=...)`、给路由函数写一句 docstring，框架就会自动生成标准 MCP JSON Schema，**零重复封装代码**。
+   - 如果某个接口只给网页前端用、不想暴露给 Agent，在路由装饰器加上 `tags=["no-mcp"]` 即可隐藏。
 
 ---
 
 ## 一键创建新工具
 
-在项目根目录执行：
-
 ```powershell
-# 1) 创建纯前端工具
-.\scripts\new-tool.ps1 -Id json-format -Name "JSON 格式化" -Category dev -Description "校验、格式化与压缩 JSON"
+# 1) 纯后端 + 自动 MCP 工具（最推荐给 agy CLI 使用，不生成前端页面）
+.\scripts\new-tool.ps1 -Id pdf-merge -Name "PDF 合并" -Category media -Description "合并多个本地 PDF 文件" -BackendOnly
 
-# 2) 创建带 Python 后端的工具
-.\scripts\new-tool.ps1 -Id pdf-merge -Name "PDF 合并" -Category media -Description "离线批量合并本地 PDF" -WithBackend
+# 2) 前后端全栈工具（网页 + 自动 MCP 双入口）
+.\scripts\new-tool.ps1 -Id image-compress -Name "图片压缩" -Category media -Description "批量压缩本地图片" -WithBackend
+
+# 3) 仅纯前端小工具（仅网页，不暴露 MCP）
+.\scripts\new-tool.ps1 -Id json-format -Name "JSON 格式化" -Category dev -Description "校验、格式化与压缩 JSON"
 ```
 
-支持的 `-Category` 值：`dev`（开发与文本）、`media`（文件与媒体）、`ai`（AI 与自动化）、`daily`（日常效率）、`example`（示例）。
+---
+
+## 查看与注册到 `agy` CLI
+
+```powershell
+# 查看当前自动封装出的所有 MCP Tools
+Push-Location backend; .\.venv\Scripts\python.exe -m app.mcp_server --list; Pop-Location
+
+# 预览将要写入 ~/.gemini/config/mcp_config.json 的配置
+.\scripts\register-agy-mcp.ps1 -DryRun
+
+# 一键写入 agy CLI 全局 MCP 配置（保留已有其他 MCP 服务器）
+.\scripts\register-agy-mcp.ps1
+```
+
+如果以后工具很多，可以通过 `-Tools "fortune-telling,pdf-merge"` 只把指定工具暴露给 Agent，节省上下文 Token。
+
+---
+
+## 接入外部 GitHub 仓库的常见套路
+
+- **Python 仓库**：安装到 `backend\.venv`（或放进 `backend/app/tools/<id>/vendor/`），在 `router.py` 写薄接口 → 自动变 MCP。
+- **Node / JS / TS 仓库**（如 `iztro` 紫微斗数）：在工具目录下放一个 20 行 `.mjs` 桥接脚本，从 `router.py` 用 `subprocess.run(["node", ...])` 调用（详见 `backend/app/tools/fortune_telling/ziwei_bridge.mjs`）→ 同样自动变 MCP。
+- **命令行工具（FFmpeg / CLI 可执行文件）**：从 `request.app.state.settings_store.load()` 读取路径并调用 → 自动变 MCP。
 
 ---
 
 ## 后端共享底座能力
 
-### 1. 读取全局设置（FFmpeg 路径 / Ollama 地址 / 默认输出目录）
+### 1. 读取全局设置
 
 ```python
 from fastapi import APIRouter, Request
@@ -45,12 +69,9 @@ def run(request: Request):
     output_dir = settings.default_output_dir
     ffmpeg = settings.ffmpeg_path
     ollama_url = settings.ollama_base_url
-    ...
 ```
 
-### 2. 提交异步长任务（带进度条与实时日志）
-
-后端使用 `task_manager.submit(...)`：
+### 2. 提交后台长任务（带进度条与实时日志）
 
 ```python
 from app.core.tasks import TaskContext, TaskRecord, task_manager
@@ -64,20 +85,3 @@ def start_job() -> TaskRecord:
 
     return task_manager.submit(tool_id=TOOL_ID, name="批处理任务", fn=worker)
 ```
-
-前端直接使用 `useTaskRunner()` 自动轮询进度：
-
-```tsx
-const taskRunner = useTaskRunner();
-taskRunner.start(() => api.postTool<TaskRecord>(meta.id, 'start', payload));
-```
-
-### 3. 在系统资源管理器中打开输出目录
-
-前端调用 `api.openPath(outputPath)` 即可直接在 Windows 资源管理器里定位文件/文件夹。
-
-### 4. 删除不需要的示例工具
-
-当你添加了真实工具后，随时可以直接删除以下两个目录，框架会自动移除它们：
-- `frontend/src/tools/example-hello/`
-- `backend/app/tools/example_hello/`

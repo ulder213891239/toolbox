@@ -108,6 +108,12 @@ export function SettingsView({ health, onRefreshHealth }: SettingsViewProps) {
                 {health.loaded_tools.length > 0 ? health.loaded_tools.join(', ') : '暂无'}
               </span>
             </div>
+            {health.mcp_tools && (
+              <div className="kv-item">
+                <span className="kv-label">已自动导出为 MCP Tools ({health.mcp_tools.length})</span>
+                <code>{health.mcp_tools.join(', ') || '暂无'}</code>
+              </div>
+            )}
             {Object.keys(health.failed_tools).length > 0 && (
               <div className="kv-item">
                 <span className="kv-label">加载失败模块</span>
