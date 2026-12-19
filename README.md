@@ -18,7 +18,7 @@ Push-Location backend; .\.venv\Scripts\python.exe -m app.mcp_server --list; Pop-
 .\scripts\register-agy-mcp.ps1
 ```
 
-注册后重启 `agy` CLI，就能直接让 Agent 调用诸如 `fortune_telling__bazi`、`fortune_telling__ziwei`、`fortune_telling__almanac` 等本地确定性工具，**无需常驻后台进程**。
+注册后重启 `agy` CLI，就能直接让 Agent 调用你在 `backend/app/tools/`（以及本地私有目录 `backend/app/tools_private/`）中编写的确定性工具（如内置示例 `example-hello__echo`、`example-hello__demo-task` 及 `system__get_task`），**无需常驻后台进程**。
 
 ---
 

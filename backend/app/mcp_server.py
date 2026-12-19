@@ -32,7 +32,7 @@ def main() -> None:
     parser.add_argument(
         "--tools",
         default=None,
-        help="Optional comma-separated tool IDs to expose (e.g. fortune-telling,pdf-merge).",
+        help="Optional comma-separated tool IDs to expose (e.g. example-hello,pdf-merge).",
     )
     parser.add_argument(
         "--list",
