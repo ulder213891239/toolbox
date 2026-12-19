@@ -16,6 +16,12 @@ build/
 data/
 *.log
 
+# Local private or modified third-party tools (auto-discovered locally, never committed)
+backend/app/tools_private/*
+!backend/app/tools_private/README.md
+frontend/src/tools_private/*
+!frontend/src/tools_private/README.md
+
 # IDE / OS
 .vscode/
 .idea/

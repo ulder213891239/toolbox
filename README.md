@@ -9,7 +9,7 @@
 ## 一键接入 `agy` CLI（MCP 模式）
 
 ```powershell
-cd D:\_Projects\toolbox
+cd <path-to-toolbox>
 
 # 1) 查看当前已自动封装为 MCP 的工具清单
 Push-Location backend; .\.venv\Scripts\python.exe -m app.mcp_server --list; Pop-Location
@@ -40,6 +40,9 @@ Push-Location backend; .\.venv\Scripts\python.exe -m app.mcp_server --list; Pop-
 # 纯后端 + 自动 MCP 工具（专供 agy CLI，不写前端）
 .\scripts\new-tool.ps1 -Id my-tool -Name "我的工具" -Category dev -BackendOnly
 
+# 私有/魔改第三方工具（自动写入 .gitignore 忽略的 tools_private/，本地自动变 MCP 但不会提交）
+.\scripts\new-tool.ps1 -Id my-private-tool -Name "私有工具" -Category dev -BackendOnly -Private
+
 # 网页 + 自动 MCP 双入口工具
 .\scripts\new-tool.ps1 -Id media-batch -Name "批量转码" -Category media -WithBackend
 ```
@@ -56,12 +59,20 @@ toolbox/
 │   ├── app/
 │   │   ├── core/              # 自动路由发现、FastAPI→MCP 自动桥接、长任务引擎、设置存储
 │   │   ├── mcp_server.py      # 标准 Stdio MCP Server 入口
-│   │   └── tools/             # 【每个工具一个独立目录，自动挂载 API + 自动变 MCP】
+│   │   ├── tools/             # 【公开工具：每个工具一个独立目录，自动挂载 API + 自动变 MCP】
+│   │   └── tools_private/     # 【本地私有/魔改工具：.gitignore 忽略，本地同样自动变 MCP】
 │   └── tests/                 # pytest 单元测试 + 真实 MCP Stdio 端到端测试
 ├── frontend/                  # 可选的离线 Web 控制台（React + TypeScript + Vite）
 ├── scripts/
-│   ├── new-tool.ps1           # 一键生成新工具模板（支持 -BackendOnly）
+│   ├── new-tool.ps1           # 一键生成新工具模板（支持 -BackendOnly / -Private）
 │   └── register-agy-mcp.ps1   # 一键注册到 agy CLI 全局 mcp_config.json
 ├── start.ps1                  # 一键启动网页与后端
+├── LICENSE                    # MIT License
 └── TOOL_GUIDE.md              # 开发与 MCP 封装规范
 ```
+
+---
+
+## License
+
+本项目采用 [MIT License](./LICENSE) 开源。若你在本地基于其他第三方仓库魔改了私有工具，建议放入 `backend/app/tools_private/`（已被 `.gitignore` 忽略），既可本地自动加载为 MCP，又不会意外推送到公开仓库。

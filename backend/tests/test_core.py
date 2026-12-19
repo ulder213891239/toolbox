@@ -72,3 +72,61 @@ def test_background_task_progress(tmp_path: Path) -> None:
     assert final["progress"] == 100
     assert len(final["logs"]) >= 4
     assert "Completed 3" in final["result"]["summary"]
+
+
+def test_private_tools_auto_discovery_and_mcp_exposure(tmp_path: Path) -> None:
+    from app.core.mcp_bridge import extract_mcp_bindings
+
+    private_root = tmp_path / "tools_private"
+    tool_dir = private_root / "secret_calc"
+    tool_dir.mkdir(parents=True)
+    (tool_dir / "router.py").write_text(
+        '''from __future__ import annotations
+
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+TOOL_ID = "secret-calc"
+router = APIRouter()
+
+
+class DoubleReq(BaseModel):
+    value: int = Field(..., description="Integer to double")
+
+
+@router.post("/double")
+def double_value(payload: DoubleReq) -> dict:
+    """Double an integer from a private local tool."""
+    return {"doubled": payload.value * 2}
+''',
+        encoding="utf-8",
+    )
+
+    # Also create a conflicting TOOL_ID to verify duplicate protection
+    dup_dir = private_root / "dup_example"
+    dup_dir.mkdir(parents=True)
+    (dup_dir / "router.py").write_text(
+        '''from fastapi import APIRouter
+
+TOOL_ID = "example-hello"
+router = APIRouter()
+''',
+        encoding="utf-8",
+    )
+
+    app = create_app(
+        settings_file=tmp_path / "settings.json",
+        extra_tool_dirs=[private_root],
+    )
+    client = TestClient(app)
+
+    health = client.get("/api/health").json()
+    assert "secret-calc" in health["loaded_tools"]
+    assert "private:dup_example" in health["failed_tools"]
+
+    res = client.post("/api/tools/secret-calc/double", json={"value": 21})
+    assert res.status_code == 200
+    assert res.json() == {"doubled": 42}
+
+    bindings = extract_mcp_bindings(app, allowed_tools={"secret-calc"})
+    assert [b.mcp_name for b in bindings] == ["secret-calc__double"]

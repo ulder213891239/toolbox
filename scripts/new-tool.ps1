@@ -13,7 +13,9 @@ param(
 
     [switch]$WithBackend,
 
-    [switch]$BackendOnly
+    [switch]$BackendOnly,
+
+    [switch]$Private
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,9 +23,11 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $SnakeId = $Id -replace "-", "_"
 $NeedBackend = $WithBackend -or $BackendOnly
+$FrontendFolder = if ($Private) { "tools_private" } else { "tools" }
+$BackendFolder = if ($Private) { "tools_private" } else { "tools" }
 
 if (-not $BackendOnly) {
-    $FrontendToolDir = Join-Path $Root "frontend\src\tools\$Id"
+    $FrontendToolDir = Join-Path $Root "frontend\src\$FrontendFolder\$Id"
     if (Test-Path $FrontendToolDir) {
         throw "Frontend tool directory already exists: $FrontendToolDir"
     }
@@ -145,11 +149,11 @@ export default tool;
 
     [System.IO.File]::WriteAllText((Join-Path $FrontendToolDir "meta.ts"), $MetaContent, $Utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $FrontendToolDir "index.tsx"), $IndexContent, $Utf8NoBom)
-    Write-Host "[created] Frontend tool: frontend\src\tools\$Id" -ForegroundColor Green
+    Write-Host "[created] Frontend tool: frontend\src\$FrontendFolder\$Id" -ForegroundColor Green
 }
 
 if ($NeedBackend) {
-    $BackendToolDir = Join-Path $Root "backend\app\tools\$SnakeId"
+    $BackendToolDir = Join-Path $Root "backend\app\$BackendFolder\$SnakeId"
     if (Test-Path $BackendToolDir) {
         throw "Backend tool directory already exists: $BackendToolDir"
     }
@@ -179,7 +183,10 @@ def run_tool(payload: RunRequest) -> dict:
 "@
     [System.IO.File]::WriteAllText((Join-Path $BackendToolDir "__init__.py"), "", $Utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BackendToolDir "router.py"), $RouterContent, $Utf8NoBom)
-    Write-Host "[created] Backend + auto-MCP router: backend\app\tools\$SnakeId\router.py" -ForegroundColor Green
+    Write-Host "[created] Backend + auto-MCP router: backend\app\$BackendFolder\$SnakeId\router.py" -ForegroundColor Green
+    if ($Private) {
+        Write-Host "[private] Placed under git-ignored $BackendFolder/; auto-discovered locally without being committed." -ForegroundColor Yellow
+    }
     Write-Host "[mcp] Auto-exposed MCP tool name: ${Id}__run" -ForegroundColor Cyan
 }
 

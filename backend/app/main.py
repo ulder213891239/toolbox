@@ -11,7 +11,10 @@ from app.core.loader import discover_and_mount_tools
 from app.core.system_router import system_router
 
 
-def create_app(settings_file: Path = DEFAULT_SETTINGS_FILE) -> FastAPI:
+def create_app(
+    settings_file: Path = DEFAULT_SETTINGS_FILE,
+    extra_tool_dirs: list[Path] | None = None,
+) -> FastAPI:
     app = FastAPI(
         title="Local Toolbox API",
         version="0.1.0",
@@ -32,7 +35,7 @@ def create_app(settings_file: Path = DEFAULT_SETTINGS_FILE) -> FastAPI:
     )
 
     app.state.settings_store = SettingsStore(settings_file=settings_file)
-    app.state.tool_load_report = discover_and_mount_tools(app)
+    app.state.tool_load_report = discover_and_mount_tools(app, extra_tool_dirs=extra_tool_dirs)
     app.include_router(system_router)
 
     # Optional single-process offline mode: serve built frontend if `frontend/dist` exists.

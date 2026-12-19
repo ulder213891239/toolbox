@@ -4,9 +4,9 @@
 
 ## 核心原则
 
-1. **一工具一目录，自动发现**：
-   - 后端自动扫描 `backend/app/tools/*/router.py` → 自动挂载为 HTTP API (`/api/tools/<TOOL_ID>/*`) **并自动封装为 MCP Tools**（供 `agy` CLI 等 Agent 直接调用）。
-   - 前端自动扫描 `frontend/src/tools/*/index.tsx` → 自动注册到网页侧边栏与 `Ctrl+K` 搜索。
+1. **一工具一目录，自动发现（支持公开/私有隔离）**：
+   - 后端自动扫描 `backend/app/tools/*/router.py` 以及被 `.gitignore` 忽略的本地私有目录 `backend/app/tools_private/*/router.py`（也可通过环境变量 `TOOLBOX_PRIVATE_TOOLS_DIR` 指定额外目录）→ 自动挂载为 HTTP API (`/api/tools/<TOOL_ID>/*`) **并自动封装为 MCP Tools**（供 `agy` CLI 等 Agent 直接调用）。
+   - 前端自动扫描 `frontend/src/tools/*/index.tsx` 和 `frontend/src/tools_private/*/index.tsx` → 自动注册到网页侧边栏与 `Ctrl+K` 搜索。
 2. **MCP 优先（Agent-First）**：
    - 如果你主要通过 `agy` CLI 调用，可以只写后端（`-BackendOnly`），完全不用写前端页面。
    - 只要给 Pydantic 字段写清晰的 `Field(description=...)`、给路由函数写一句 docstring，框架就会自动生成标准 MCP JSON Schema，**零重复封装代码**。
@@ -25,6 +25,9 @@
 
 # 3) 仅纯前端小工具（仅网页，不暴露 MCP）
 .\scripts\new-tool.ps1 -Id json-format -Name "JSON 格式化" -Category dev -Description "校验、格式化与压缩 JSON"
+
+# 4) 私有或魔改第三方仓库的工具（放入 tools_private/，本地自动变 MCP，永远不提交到 Git）
+.\scripts\new-tool.ps1 -Id custom-repo -Name "魔改工具" -Category ai -Description "封装本地魔改仓库" -BackendOnly -Private
 ```
 
 ---
