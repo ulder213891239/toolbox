@@ -4,11 +4,17 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const projectRoot = path.resolve(__dirname, '../../../..');
-const frontendPkg = path.join(projectRoot, 'frontend', 'package.json');
+const requireLocal = createRequire(import.meta.url);
 
-const requireFromFrontend = createRequire(frontendPkg);
-const { astro } = requireFromFrontend('iztro');
+let astro;
+try {
+  ({ astro } = requireLocal('iztro'));
+} catch (err) {
+  process.stderr.write(
+    `Missing Node dependency 'iztro' in ${__dirname}. Run \`npm install\` in backend/app/tools/fortune_telling.\n`
+  );
+  process.exit(1);
+}
 
 const MUTAGEN_LABELS = ['化禄', '化权', '化科', '化忌'];
 
