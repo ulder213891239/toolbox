@@ -1,10 +1,13 @@
 import type { ToolCategory, ToolDefinition } from './types';
 
-// Auto-discover every tool under `src/tools/*/index.tsx`.
+// Auto-discover every tool under `src/tools/*/index.tsx` and local git-ignored `src/tools_private/*/index.tsx`.
 // Adding a new tool requires ZERO edits to this file or the navigation bar.
-const modules = import.meta.glob<{ default: ToolDefinition }>('../tools/*/index.tsx', {
-  eager: true,
-});
+const modules = import.meta.glob<{ default: ToolDefinition }>(
+  ['../tools/*/index.tsx', '../tools_private/*/index.tsx'],
+  {
+    eager: true,
+  }
+);
 
 const discovered: ToolDefinition[] = Object.values(modules)
   .map((mod) => mod.default)
