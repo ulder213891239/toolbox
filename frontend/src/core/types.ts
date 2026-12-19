@@ -40,6 +40,7 @@ export interface HealthResponse {
   platform: string;
   loaded_tools: string[];
   failed_tools: Record<string, string>;
+  mcp_tools?: string[];
 }
 
 export interface AppSettings {

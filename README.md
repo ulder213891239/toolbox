@@ -1,58 +1,67 @@
-# Local Toolbox · 离线个人工具箱
+# Local Toolbox · 离线个人工具箱（Web + 自动 MCP 工厂）
 
-一个以**完全离线、高扩展性（插件化自动发现）**为核心设计的个人工具箱底座。
+一个以**完全离线、高扩展性（插件化自动发现）**为核心设计的个人工具箱：
+- **对 AI Agent（如 `agy` CLI）**：后端 `backend/app/tools/*/router.py` 里的所有工具接口会自动反射封装为 **标准 Stdio MCP Server**，只需配置 1 个 MCP，以后每加一个工具自动可用。
+- **对人工交互**：配套 React + TypeScript + Vite 离线网页界面（零在线 CDN/字体、暗/亮主题、`Ctrl+K` 搜索、设置中心）。
 
-- **前端界面**（React + TypeScript + Vite）：零在线字体/CDN 依赖，支持暗色/亮色主题、分类导航、`Ctrl+K` 全局搜索、收藏与最近使用。
-- **本地 Python 引擎**（FastAPI）：为文件批处理、音视频/PDF（FFmpeg）、OCR 与本地 AI（Ollama 等）提供后端底座，内置异步长任务进度引擎、共享设置持久化与本地路径直开能力。
+---
 
-## 快速启动
-
-### 开发模式（热重载，推荐平时边加工具边用）
+## 一键接入 `agy` CLI（MCP 模式）
 
 ```powershell
-.\start.ps1
+cd D:\_Projects\toolbox
+
+# 1) 查看当前已自动封装为 MCP 的工具清单
+Push-Location backend; .\.venv\Scripts\python.exe -m app.mcp_server --list; Pop-Location
+
+# 2) 一键注册到 ~/.gemini/config/mcp_config.json（保留已有配置）
+.\scripts\register-agy-mcp.ps1
 ```
 
-首次运行会自动创建 `backend\.venv` 并安装前后端依赖，随后自动打开浏览器 `http://127.0.0.1:5173`。
+注册后重启 `agy` CLI，就能直接让 Agent 调用诸如 `fortune_telling__bazi`、`fortune_telling__ziwei`、`fortune_telling__almanac` 等本地确定性工具，**无需常驻后台进程**。
 
-### 单进程离线模式（打包前端，仅启动一个 Python 进程）
+---
+
+## 启动网页界面（可选）
 
 ```powershell
+# 开发模式（热重载，访问 http://127.0.0.1:5173）
+.\start.ps1
+
+# 单进程离线模式（访问 http://127.0.0.1:8765）
 .\start.ps1 -Prod
 ```
 
-构建 `frontend/dist` 后由 FastAPI 直接在 `http://127.0.0.1:8765` 提供完整界面与接口。
+---
 
 ## 新增工具
 
-新增一个工具只需要生成独立目录，**无需修改导航栏或主路由**：
-
 ```powershell
-# 纯前端工具
-.\scripts\new-tool.ps1 -Id my-tool -Name "我的工具" -Category dev
+# 纯后端 + 自动 MCP 工具（专供 agy CLI，不写前端）
+.\scripts\new-tool.ps1 -Id my-tool -Name "我的工具" -Category dev -BackendOnly
 
-# 带 Python 后端能力的工具
+# 网页 + 自动 MCP 双入口工具
 .\scripts\new-tool.ps1 -Id media-batch -Name "批量转码" -Category media -WithBackend
 ```
 
-详见 [TOOL_GUIDE.md](./TOOL_GUIDE.md)。
+详细规范见 [TOOL_GUIDE.md](./TOOL_GUIDE.md)。
+
+---
 
 ## 目录结构
 
 ```text
 toolbox/
-├── frontend/                  # React + TypeScript + Vite 离线界面
-│   └── src/
-│       ├── core/              # 自动注册表、API 封装、长任务 Hook、本地存储
-│       ├── components/        # 外壳布局、Ctrl+K 搜索、首页、设置中心
-│       └── tools/             # 【每个工具一个独立目录，自动发现】
-├── backend/                   # Python FastAPI 本地引擎
+├── backend/                   # Python FastAPI + 自动 MCP 引擎
 │   ├── app/
-│   │   ├── core/              # 自动路由发现、异步任务队列、设置持久化
-│   │   └── tools/             # 【每个后端工具一个独立目录，自动挂载】
-│   └── tests/                 # pytest 单元测试
+│   │   ├── core/              # 自动路由发现、FastAPI→MCP 自动桥接、长任务引擎、设置存储
+│   │   ├── mcp_server.py      # 标准 Stdio MCP Server 入口
+│   │   └── tools/             # 【每个工具一个独立目录，自动挂载 API + 自动变 MCP】
+│   └── tests/                 # pytest 单元测试 + 真实 MCP Stdio 端到端测试
+├── frontend/                  # 可选的离线 Web 控制台（React + TypeScript + Vite）
 ├── scripts/
-│   └── new-tool.ps1           # 一键生成新工具模板
-├── start.ps1                  # 一键启动（开发双服务 / -Prod 单进程）
-└── TOOL_GUIDE.md              # 新增工具规范指南
+│   ├── new-tool.ps1           # 一键生成新工具模板（支持 -BackendOnly）
+│   └── register-agy-mcp.ps1   # 一键注册到 agy CLI 全局 mcp_config.json
+├── start.ps1                  # 一键启动网页与后端
+└── TOOL_GUIDE.md              # 开发与 MCP 封装规范
 ```

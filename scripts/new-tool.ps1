@@ -11,26 +11,29 @@ param(
 
     [string]$Description = "Offline tool description",
 
-    [switch]$WithBackend
+    [switch]$WithBackend,
+
+    [switch]$BackendOnly
 )
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-$FrontendToolDir = Join-Path $Root "frontend\src\tools\$Id"
-
-if (Test-Path $FrontendToolDir) {
-    throw "Frontend tool directory already exists: $FrontendToolDir"
-}
-
-$Parts = $Id -split "-"
-$ComponentName = (($Parts | ForEach-Object { $_.Substring(0, 1).ToUpper() + $_.Substring(1) }) -join "") + "Tool"
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $SnakeId = $Id -replace "-", "_"
+$NeedBackend = $WithBackend -or $BackendOnly
 
-New-Item -ItemType Directory -Path $FrontendToolDir -Force | Out-Null
+if (-not $BackendOnly) {
+    $FrontendToolDir = Join-Path $Root "frontend\src\tools\$Id"
+    if (Test-Path $FrontendToolDir) {
+        throw "Frontend tool directory already exists: $FrontendToolDir"
+    }
 
-$RequiresBackendLiteral = if ($WithBackend) { "true" } else { "false" }
+    $Parts = $Id -split "-"
+    $ComponentName = (($Parts | ForEach-Object { $_.Substring(0, 1).ToUpper() + $_.Substring(1) }) -join "") + "Tool"
+    New-Item -ItemType Directory -Path $FrontendToolDir -Force | Out-Null
+    $RequiresBackendLiteral = if ($NeedBackend) { "true" } else { "false" }
 
-$MetaContent = @"
+    $MetaContent = @"
 import { Wrench } from 'lucide-react';
 import type { ToolMeta } from '../../core/types';
 
@@ -45,8 +48,8 @@ export const meta: ToolMeta = {
 };
 "@
 
-if ($WithBackend) {
-    $IndexContent = @"
+    if ($NeedBackend) {
+        $IndexContent = @"
 import { useState } from 'react';
 import { Play } from 'lucide-react';
 import { api } from '../../core/api';
@@ -106,8 +109,8 @@ const tool: ToolDefinition = {
 
 export default tool;
 "@
-} else {
-    $IndexContent = @"
+    } else {
+        $IndexContent = @"
 import { useState } from 'react';
 import type { ToolDefinition } from '../../core/types';
 import { meta } from './meta';
@@ -138,15 +141,14 @@ const tool: ToolDefinition = {
 
 export default tool;
 "@
+    }
+
+    [System.IO.File]::WriteAllText((Join-Path $FrontendToolDir "meta.ts"), $MetaContent, $Utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $FrontendToolDir "index.tsx"), $IndexContent, $Utf8NoBom)
+    Write-Host "[created] Frontend tool: frontend\src\tools\$Id" -ForegroundColor Green
 }
 
-$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText((Join-Path $FrontendToolDir "meta.ts"), $MetaContent, $Utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $FrontendToolDir "index.tsx"), $IndexContent, $Utf8NoBom)
-
-Write-Host "[created] Frontend tool: frontend\src\tools\$Id" -ForegroundColor Green
-
-if ($WithBackend) {
+if ($NeedBackend) {
     $BackendToolDir = Join-Path $Root "backend\app\tools\$SnakeId"
     if (Test-Path $BackendToolDir) {
         throw "Backend tool directory already exists: $BackendToolDir"
@@ -157,18 +159,19 @@ if ($WithBackend) {
 from __future__ import annotations
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 TOOL_ID = "$Id"
 router = APIRouter()
 
 
 class RunRequest(BaseModel):
-    input: str = ""
+    input: str = Field(..., description="Input payload for $Id")
 
 
 @router.post("/run")
 def run_tool(payload: RunRequest) -> dict:
+    """$Description (auto-exposed as an MCP tool for AI agents)."""
     return {
         "ok": True,
         "message": f"Handled by ${Id}: {payload.input}",
@@ -176,7 +179,12 @@ def run_tool(payload: RunRequest) -> dict:
 "@
     [System.IO.File]::WriteAllText((Join-Path $BackendToolDir "__init__.py"), "", $Utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BackendToolDir "router.py"), $RouterContent, $Utf8NoBom)
-    Write-Host "[created] Backend router: backend\app\tools\$SnakeId\router.py" -ForegroundColor Green
+    Write-Host "[created] Backend + auto-MCP router: backend\app\tools\$SnakeId\router.py" -ForegroundColor Green
+    Write-Host "[mcp] Auto-exposed MCP tool name: ${Id}__run" -ForegroundColor Cyan
 }
 
-Write-Host "[done] Refresh your browser to see '$Name' automatically registered." -ForegroundColor Cyan
+if ($BackendOnly) {
+    Write-Host "[done] Verify MCP discovery with: .\backend\.venv\Scripts\python.exe -m app.mcp_server --list" -ForegroundColor Cyan
+} else {
+    Write-Host "[done] Refresh your browser to see '$Name' automatically registered." -ForegroundColor Cyan
+}
