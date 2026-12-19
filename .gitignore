@@ -10,6 +10,7 @@ __pycache__/
 frontend/dist/
 dist/
 build/
+*.tsbuildinfo
 
 # Local runtime data & user settings (stays offline on your machine)
 data/
