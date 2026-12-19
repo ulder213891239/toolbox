@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+import os
+import platform
+import subprocess
+import sys
+from pathlib import Path
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from app.core.config import AppSettings
+from app.core.tasks import TaskRecord, task_manager
+
+system_router = APIRouter(prefix="/api", tags=["system"])
+
+
+class OpenPathRequest(BaseModel):
+    path: str
+
+
+@system_router.get("/health")
+def health(request: Request) -> dict:
+    report = request.app.state.tool_load_report
+    return {
+        "status": "ok",
+        "python_version": sys.version.split()[0],
+        "platform": platform.system(),
+        "loaded_tools": report.loaded,
+        "failed_tools": report.failed,
+    }
+
+
+@system_router.get("/settings", response_model=AppSettings)
+def get_settings(request: Request) -> AppSettings:
+    return request.app.state.settings_store.load()
+
+
+@system_router.put("/settings", response_model=AppSettings)
+def update_settings(payload: AppSettings, request: Request) -> AppSettings:
+    return request.app.state.settings_store.save(payload)
+
+
+@system_router.get("/tasks", response_model=list[TaskRecord])
+def list_tasks(limit: int = 20) -> list[TaskRecord]:
+    return task_manager.list_recent(limit=limit)
+
+
+@system_router.get("/tasks/{task_id}", response_model=TaskRecord)
+def get_task(task_id: str) -> TaskRecord:
+    rec = task_manager.get(task_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return rec
+
+
+@system_router.post("/system/open-path")
+def open_local_path(payload: OpenPathRequest) -> dict:
+    target = Path(payload.path).expanduser()
+    if not target.exists():
+        raise HTTPException(status_code=404, detail=f"Path does not exist: {target}")
+
+    folder = target if target.is_dir() else target.parent
+    system = platform.system()
+    if system == "Windows":
+        os.startfile(str(folder))  # type: ignore[attr-defined]
+    elif system == "Darwin":
+        subprocess.Popen(["open", str(folder)])
+    else:
+        subprocess.Popen(["xdg-open", str(folder)])
+
+    return {"opened": str(folder)}
