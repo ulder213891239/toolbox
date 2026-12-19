@@ -1,12 +1,14 @@
 [project]
 name = "toolbox-backend"
 version = "0.1.0"
-description = "Local offline FastAPI engine for personal toolbox"
+description = "Local offline FastAPI + auto-MCP engine for personal toolbox"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.10.0",
+    "mcp>=2.0.0",
+    "lunar-python>=1.3.0",
 ]
 
 [project.optional-dependencies]
