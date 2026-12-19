@@ -11,6 +11,10 @@ from mcp import types
 from mcp.server.lowlevel import Server
 
 TOOLS_PREFIX = "/api/tools/"
+SYSTEM_TASK_ROUTES: dict[str, str] = {
+    "/api/tasks": "list_tasks",
+    "/api/tasks/{task_id}": "get_task",
+}
 
 
 @dataclass
@@ -67,20 +71,126 @@ def _resolve_refs(node: Any, root_schema: dict[str, Any], seen: set[str] | None 
     }
 
 
+def _returns_task_record(op_spec: dict[str, Any]) -> bool:
+    responses = op_spec.get("responses", {})
+    if not isinstance(responses, dict):
+        return False
+    for code in ("200", "201", "202"):
+        resp_spec = responses.get(code)
+        if not isinstance(resp_spec, dict):
+            continue
+        schema = resp_spec.get("content", {}).get("application/json", {}).get("schema")
+        if schema and "TaskRecord" in json.dumps(schema):
+            return True
+    return False
+
+
+def _compile_route_binding(
+    *,
+    tool_id: str,
+    action_slug: str,
+    route_path: str,
+    method: str,
+    op_spec: dict[str, Any],
+    openapi: dict[str, Any],
+    used_names: set[str],
+) -> McpRouteBinding:
+    method_lower = method.lower()
+    base_name = _sanitize_name(f"{tool_id}__{action_slug}")
+    mcp_name = base_name
+    if mcp_name in used_names:
+        mcp_name = _sanitize_name(f"{base_name}_{method_lower}")
+    used_names.add(mcp_name)
+
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+    path_keys: set[str] = set()
+    query_keys: set[str] = set()
+    body_keys: set[str] = set()
+    has_json_body = False
+
+    # Path and query parameters
+    for param in op_spec.get("parameters", []):
+        p_in = param.get("in")
+        p_name = param.get("name")
+        if not p_name or p_in not in {"path", "query"}:
+            continue
+        p_schema = _resolve_refs(param.get("schema", {"type": "string"}), openapi)
+        if param.get("description") and "description" not in p_schema:
+            p_schema["description"] = param["description"]
+        properties[p_name] = p_schema
+        if param.get("required"):
+            required.append(p_name)
+        if p_in == "path":
+            path_keys.add(p_name)
+        else:
+            query_keys.add(p_name)
+
+    # JSON request body
+    req_body = op_spec.get("requestBody", {})
+    json_content = req_body.get("content", {}).get("application/json", {})
+    if "schema" in json_content:
+        has_json_body = True
+        body_schema = _resolve_refs(json_content["schema"], openapi)
+        if body_schema.get("type") == "object" and isinstance(body_schema.get("properties"), dict):
+            for prop_name, prop_schema in body_schema["properties"].items():
+                properties[prop_name] = prop_schema
+                body_keys.add(prop_name)
+            for req_key in body_schema.get("required", []):
+                if req_key not in required:
+                    required.append(req_key)
+        else:
+            properties["payload"] = body_schema
+            body_keys.add("payload")
+            if req_body.get("required"):
+                required.append("payload")
+
+    input_schema: dict[str, Any] = {
+        "type": "object",
+        "properties": properties,
+    }
+    if required:
+        input_schema["required"] = required
+
+    summary = str(op_spec.get("summary") or "").strip()
+    desc = str(op_spec.get("description") or "").strip()
+    combined_desc = desc or summary or f"Toolbox tool '{tool_id}' ({method} {route_path})"
+    if summary and desc and summary not in desc:
+        combined_desc = f"{summary}: {desc}"
+
+    return McpRouteBinding(
+        mcp_name=mcp_name,
+        tool_id=tool_id,
+        method=method,
+        path=route_path,
+        description=combined_desc,
+        input_schema=input_schema,
+        path_keys=path_keys,
+        query_keys=query_keys,
+        body_keys=body_keys,
+        has_json_body=has_json_body,
+    )
+
+
 def extract_mcp_bindings(
     app: FastAPI,
     allowed_tools: set[str] | None = None,
+    include_system_tasks: bool | None = None,
 ) -> list[McpRouteBinding]:
     """
     Auto-discover every FastAPI route mounted under `/api/tools/<tool_id>/...`
     and compile it into an MCP tool binding using FastAPI's OpenAPI schema.
 
     Add `tags=["no-mcp"]` to any route that should stay web-only.
+    System task polling routes (`system__get_task`, `system__list_tasks`) are
+    automatically included when all tools are exposed, when `"system"` is in
+    `allowed_tools`, or when any exposed tool returns a `TaskRecord`.
     """
     openapi = app.openapi()
     paths_spec = openapi.get("paths", {})
     bindings: list[McpRouteBinding] = []
     used_names: set[str] = set()
+    has_async_task_tool = False
 
     for route_path, path_spec in sorted(paths_spec.items()):
         if not isinstance(route_path, str) or not route_path.startswith(TOOLS_PREFIX):
@@ -108,80 +218,43 @@ def extract_mcp_bindings(
             action_slug = "_".join(p.strip("{}") for p in parts[1:] if p) or str(
                 op_spec.get("operationId") or "run"
             )
-            base_name = _sanitize_name(f"{tool_id}__{action_slug}")
-            mcp_name = base_name
-            if mcp_name in used_names:
-                mcp_name = _sanitize_name(f"{base_name}_{method_lower}")
-            used_names.add(mcp_name)
-
-            properties: dict[str, Any] = {}
-            required: list[str] = []
-            path_keys: set[str] = set()
-            query_keys: set[str] = set()
-            body_keys: set[str] = set()
-            has_json_body = False
-
-            # Path and query parameters
-            for param in op_spec.get("parameters", []):
-                p_in = param.get("in")
-                p_name = param.get("name")
-                if not p_name or p_in not in {"path", "query"}:
-                    continue
-                p_schema = _resolve_refs(param.get("schema", {"type": "string"}), openapi)
-                if param.get("description") and "description" not in p_schema:
-                    p_schema["description"] = param["description"]
-                properties[p_name] = p_schema
-                if param.get("required"):
-                    required.append(p_name)
-                if p_in == "path":
-                    path_keys.add(p_name)
-                else:
-                    query_keys.add(p_name)
-
-            # JSON request body
-            req_body = op_spec.get("requestBody", {})
-            json_content = req_body.get("content", {}).get("application/json", {})
-            if "schema" in json_content:
-                has_json_body = True
-                body_schema = _resolve_refs(json_content["schema"], openapi)
-                if body_schema.get("type") == "object" and isinstance(body_schema.get("properties"), dict):
-                    for prop_name, prop_schema in body_schema["properties"].items():
-                        properties[prop_name] = prop_schema
-                        body_keys.add(prop_name)
-                    for req_key in body_schema.get("required", []):
-                        if req_key not in required:
-                            required.append(req_key)
-                else:
-                    properties["payload"] = body_schema
-                    body_keys.add("payload")
-                    if req_body.get("required"):
-                        required.append("payload")
-
-            input_schema: dict[str, Any] = {
-                "type": "object",
-                "properties": properties,
-            }
-            if required:
-                input_schema["required"] = required
-
-            summary = str(op_spec.get("summary") or "").strip()
-            desc = str(op_spec.get("description") or "").strip()
-            combined_desc = desc or summary or f"Toolbox tool '{tool_id}' ({method} {route_path})"
-            if summary and desc and summary not in desc:
-                combined_desc = f"{summary}: {desc}"
+            if _returns_task_record(op_spec):
+                has_async_task_tool = True
 
             bindings.append(
-                McpRouteBinding(
-                    mcp_name=mcp_name,
+                _compile_route_binding(
                     tool_id=tool_id,
+                    action_slug=action_slug,
+                    route_path=route_path,
                     method=method,
-                    path=route_path,
-                    description=combined_desc,
-                    input_schema=input_schema,
-                    path_keys=path_keys,
-                    query_keys=query_keys,
-                    body_keys=body_keys,
-                    has_json_body=has_json_body,
+                    op_spec=op_spec,
+                    openapi=openapi,
+                    used_names=used_names,
+                )
+            )
+
+    should_include_tasks = (
+        include_system_tasks
+        if include_system_tasks is not None
+        else (allowed_tools is None or "system" in allowed_tools or has_async_task_tool)
+    )
+    if should_include_tasks:
+        for route_path, action_slug in sorted(SYSTEM_TASK_ROUTES.items()):
+            path_spec = paths_spec.get(route_path)
+            if not isinstance(path_spec, dict):
+                continue
+            op_spec = path_spec.get("get")
+            if not isinstance(op_spec, dict):
+                continue
+            bindings.append(
+                _compile_route_binding(
+                    tool_id="system",
+                    action_slug=action_slug,
+                    route_path=route_path,
+                    method="GET",
+                    op_spec=op_spec,
+                    openapi=openapi,
+                    used_names=used_names,
                 )
             )
 
@@ -269,7 +342,10 @@ def create_mcp_server(
         instructions=(
             "This MCP server automatically exposes local tools registered under "
             "backend/app/tools/. Prefer these deterministic local tools for accurate "
-            "computation, file/media processing, and domain-specific queries."
+            "computation, file/media processing, and domain-specific queries. "
+            "If a tool starts a background task and returns a task object with an `id` "
+            "and status `pending`/`running`, call `system__get_task` with that `task_id` "
+            "(and `wait_seconds`, e.g. 10) to retrieve the completed result."
         ),
         get_tool_input_schema=get_tool_input_schema,
         on_list_tools=on_list_tools,
